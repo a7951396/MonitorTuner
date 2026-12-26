@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+uv.lock
+
+# Отчёты диагностики
+diagnostics/reports/
+
+# Qt / build
+build/
+*.obj
+*.user
+
+# IDE
+.vs/
+.idea/
