@@ -1,0 +1,8 @@
+[project]
+name = "monitor-brightness-diagnostics"
+version = "0.1.0"
+description = "Диагностика VCP/DDC-CI монитора BenQ GW2255"
+requires-python = ">=3.12"
+dependencies = [
+    "monitorcontrol>=4.2.0",
+]
