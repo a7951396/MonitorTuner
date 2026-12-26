@@ -14,7 +14,13 @@
 ## 2026-12-27 — Верификация VCP-кодов
 
 Подтверждены по исходному коду библиотеки (`monitorcontrol/vcp/vcp_codes.py`, `monitorcontrol.py`):
-- яркость 0x12, контраст 0x10, red gain 0x16, green gain 0x18, blue gain 0x1A;
-- color preset (new color preset) 0x0F;
-- цветовые температуры 0x03–0x0D (USER1–3: 0x0B–0x0D).
-Код picture mode в библиотеке отсутствует — искать эмпирически.
+- яркость (luminance) 0x10, contrast 0x12;
+- color preset 0x14;
+- цветовые температуры 0x03–0x0D (USER1–3: 0x0B–0x0D, enum `ColorPreset`);
+- factory default 0x04 (только запись).
+
+Не подтверждены — искать эмпирически (отсутствуют в библиотеке):
+- red/green/blue gain (ранее в документе ошибочно указаны 0x16/0x18/0x1A; в библиотеке таких кодов нет);
+- picture mode (вероятно, вендорский код BenQ).
+
+Полное переисчерпывание кодов 0x00–0xFF (включая вендорский диапазон 0xC0–0xCF) — план эмпирического поиска.
