@@ -13,6 +13,15 @@
 - API библиотеки проверен: `get_vcps()` перечисляет физические VCP; `get_vcp_feature(code)` возвращает `(current, max)`, на неподдерживаемом коде бросает `VCPError`; `set_vcp_feature(code, value)`.
 - Коды RGB gain и picture mode в библиотеке отсутствуют — искать эмпирически.
 
+## 2026-12-27 — Этап 1: диагностика VCP (завершён)
+
+- `diagnostics/probe_vcp.py` + `diagnostics/summarize_probe.py` (коммит `29bea2e`): полный перебор 0x00–0xFF, ответил 31 код из 256. Отчёт: `diagnostics/reports/probe_vcp_20261227-065729.json` (каталог `reports/` в .gitignore).
+- Ключевые коды: яркость 0x10 current=25/max=100 (на момент зонда), контраст 0x12 50/100, picture mode 0x14 current=11, значения {4, 5, 8, 11}; RGB-gain 0x16/0x18/0x1A = 100/100/92; также отвечают 0x6C/0x6E/0x70 = 50/100.
+- `diagnostics/test_brightness_lock.py` (коммит `e469c19`): запись яркости применена и сохранена во всех пресетах 4/5/8/11 — блокировка в Movie/Game не подтвердилась. Baseline восстановлен. Отчёт: `brightness_lock_20261227-154555.json`.
+- `diagnostics/test_write_support.py` (коммит `aa0cabd`): все шесть кодов (0x10, 0x12, 0x14, 0x16, 0x18, 0x1A) записываемы — запись применена, readback подтверждён, baseline восстановлен для каждого. Игнорируемых записей нет. Отчёт: `write_support_20261227-163545.json`.
+- По таблице VCP ddcutil (MCCS 2.0/2.1): 0x16/0x18/0x1A — стандартные «Video gain: Red/Green/Blue» (RW), не вендорские; 0x14 — стандартный picture mode.
+- Текущее состояние монитора: яркость 55, контраст 50, preset 11, RGB 100/100/92.
+
 ## Текущий шаг
 
-Этап 1: написание diagnostic-скриптов зондирования VCP (diagnostics/).
+Обсудить с пользователем способ «комфортной картинки» (DDC/CI-коды против gamma-коррекции на уровне GPU), затем Этап 2 — трей-приложение на C++ / Qt 6 (яркость + контраст).
