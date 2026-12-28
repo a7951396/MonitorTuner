@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QVector>
 
 #include "ddc/DdcMonitor.h"
 
@@ -37,6 +38,14 @@ private:
         bool available = false;
     };
 
+    struct RgbPresetAction
+    {
+        QAction *action = nullptr;
+        int red = 0;
+        int green = 0;
+        int blue = 0;
+    };
+
     void setupFeature(Feature &feature, const QString &settingsKey, const QString &title, quint8 code,
                       int defaultValue);
     void buildTray();
@@ -46,6 +55,8 @@ private:
     void resetFeature(Feature &feature);
     void applyRgbPreset(int red, int green, int blue);
     void writeFeature(Feature &feature);
+    void updateRgbPresetIndicators();
+    void showTrayMenu();
     void refreshTooltip();
     void showDdcError(const QString &text);
 
@@ -57,6 +68,9 @@ private:
     Feature m_blueGain;
     QSystemTrayIcon *m_trayIcon = nullptr;
     QMenu *m_menu = nullptr;
+    QMenu *m_presetsMenu = nullptr;
+    QAction *m_activePresetAction = nullptr;
+    QVector<RgbPresetAction> m_rgbPresetActions;
     QAction *m_statusAction = nullptr;
     QAction *m_autoApplyAction = nullptr;
 };

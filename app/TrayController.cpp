@@ -3,6 +3,8 @@
 #include <QAction>
 #include <QCoreApplication>
 #include <QCursor>
+#include <QFont>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
@@ -12,6 +14,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QRadialGradient>
+#include <QScreen>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -121,6 +124,10 @@ void TrayController::buildTray()
 {
     m_trayIcon = new QSystemTrayIcon(makeTrayIcon(), this);
     m_menu = new QMenu();
+    m_menu->setWindowFlags(m_menu->windowFlags() | Qt::WindowStaysOnTopHint);
+    QFont menuFont = m_menu->font();
+    menuFont.setPointSize(11);
+    m_menu->setFont(menuFont);
 
     m_statusAction = m_menu->addAction(QString());
     m_statusAction->setEnabled(false);
@@ -136,7 +143,12 @@ void TrayController::buildTray()
     // Цветовые пресеты (RGB-gain). Значения — приближённые множители под
     // цветовую температуру; точная калибровка конкретной панели без колориметра
     // невозможна, поэтому пресеты лишь задают стартовый баланс для подстройки.
-    QMenu *presetsMenu = m_menu->addMenu(QStringLiteral("Цветовые пресеты (RGB)"));
+    m_presetsMenu = m_menu->addMenu(QStringLiteral("Цветовые пресеты (RGB)"));
+    m_presetsMenu->setFont(menuFont);
+    m_activePresetAction = m_presetsMenu->addAction(QStringLiteral("Текущий: —"));
+    m_activePresetAction->setEnabled(false);
+    m_presetsMenu->addSeparator();
+
     struct RgbPreset
     {
         const char *name;
@@ -153,14 +165,16 @@ void TrayController::buildTray()
         {"Холодный (7500K)", 97, 99, 100},
     };
     for (const RgbPreset &preset : presets) {
-        QAction *action = presetsMenu->addAction(QString::fromUtf8(preset.name));
+        QAction *action = m_presetsMenu->addAction(QString::fromUtf8(preset.name));
+        action->setCheckable(true);
         const int red = preset.red;
         const int green = preset.green;
         const int blue = preset.blue;
         connect(action, &QAction::triggered, this, [this, red, green, blue]() { applyRgbPreset(red, green, blue); });
+        m_rgbPresetActions.append(RgbPresetAction{action, red, green, blue});
     }
-    presetsMenu->addSeparator();
-    QAction *resetAllAction = presetsMenu->addAction(QStringLiteral("Сбросить все ползунки"));
+    m_presetsMenu->addSeparator();
+    QAction *resetAllAction = m_presetsMenu->addAction(QStringLiteral("Сбросить все значения"));
     connect(resetAllAction, &QAction::triggered, this, [this]() {
         for (Feature *feature : {&m_brightness, &m_contrast, &m_redGain, &m_greenGain, &m_blueGain})
             resetFeature(*feature);
@@ -180,7 +194,7 @@ void TrayController::buildTray()
     m_trayIcon->setContextMenu(m_menu);
     connect(m_trayIcon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
         if (reason == QSystemTrayIcon::Trigger)
-            m_menu->popup(QCursor::pos());
+            showTrayMenu();
     });
 
     m_trayIcon->show();
@@ -190,14 +204,18 @@ QAction *TrayController::createSliderRow(Feature &feature)
 {
     auto *row = new QWidget(m_menu);
     auto *layout = new QVBoxLayout(row);
-    layout->setContentsMargins(12, 4, 12, 6);
-    layout->setSpacing(4);
+    layout->setContentsMargins(14, 6, 14, 8);
+    layout->setSpacing(6);
 
     auto *label = new QLabel(QStringLiteral("%1: —").arg(feature.title), row);
     auto *resetButton = new QToolButton(row);
     resetButton->setText(QStringLiteral("Сброс"));
     resetButton->setAutoRaise(true);
-    resetButton->setToolTip(QStringLiteral("Сбросить на значение по умолчанию (или средняя кнопка мыши по ползунку)"));
+    resetButton->setMinimumSize(88, 32);
+    QFont buttonFont = resetButton->font();
+    buttonFont.setPointSize(10);
+    resetButton->setFont(buttonFont);
+    resetButton->setToolTip(QStringLiteral("Сбросить на значение по умолчанию (или средняя кнопка мыши по шкале)"));
 
     auto *header = new QHBoxLayout();
     header->setContentsMargins(0, 0, 0, 0);
@@ -206,9 +224,20 @@ QAction *TrayController::createSliderRow(Feature &feature)
     header->addWidget(resetButton);
 
     auto *slider = new ResetSlider(row);
-    slider->setMinimumWidth(180);
+    slider->setMinimumWidth(300);
     slider->setRange(0, 100);
     slider->setToolTip(QStringLiteral("Средняя кнопка мыши — сбросить на значение по умолчанию"));
+    // Крупный бегунок и широкая область захвата (32×32 px), чтобы не приходилось
+    // прицеливаться; высота ползунка 40 px.
+    slider->setStyleSheet(QStringLiteral(
+        "QSlider { min-height: 40px; }"
+        "QSlider::groove:horizontal { height: 12px; border-radius: 6px; background: #5a606b; }"
+        "QSlider::sub-page:horizontal { background: #3d7eff; border-radius: 6px; }"
+        "QSlider::handle:horizontal { width: 32px; height: 32px; margin: -10px 0; border-radius: 16px; "
+        "background: #ffffff; border: 2px solid #2f6fdc; }"
+        "QSlider::handle:horizontal:hover { background: #e8f0ff; }"
+        "QSlider::handle:horizontal:pressed { background: #cfe0ff; }"
+        "QSlider::handle:horizontal:disabled { background: #999999; border-color: #666666; }"));
 
     layout->addLayout(header);
     layout->addWidget(slider);
@@ -251,6 +280,7 @@ void TrayController::readInitialState()
         m_statusAction->setText(QStringLiteral("DDC/CI недоступен: %1").arg(error));
         m_statusAction->setVisible(true);
         m_trayIcon->setToolTip(QStringLiteral("MonitorBrightness — монитор не найден"));
+        updateRgbPresetIndicators();
         return;
     }
 
@@ -296,6 +326,7 @@ void TrayController::readInitialState()
         feature->label->setText(QStringLiteral("%1: %2").arg(feature->title).arg(current));
     }
 
+    updateRgbPresetIndicators();
     refreshTooltip();
 }
 
@@ -304,6 +335,7 @@ void TrayController::onSliderMoved(Feature &feature)
     if (!feature.available)
         return;
     feature.timer->start();
+    updateRgbPresetIndicators();
 }
 
 void TrayController::resetFeature(Feature &feature)
@@ -317,6 +349,7 @@ void TrayController::resetFeature(Feature &feature)
     }
     feature.label->setText(QStringLiteral("%1: %2").arg(feature.title).arg(target));
     feature.timer->start();
+    updateRgbPresetIndicators();
 }
 
 void TrayController::applyRgbPreset(int red, int green, int blue)
@@ -338,6 +371,39 @@ void TrayController::applyRgbPreset(int red, int green, int blue)
         feature.label->setText(QStringLiteral("%1: %2").arg(feature.title).arg(value));
         feature.timer->start();
     }
+    updateRgbPresetIndicators();
+}
+
+void TrayController::updateRgbPresetIndicators()
+{
+    if (!m_activePresetAction)
+        return;
+
+    const bool rgbAvailable = m_redGain.available && m_greenGain.available && m_blueGain.available
+                              && m_redGain.slider && m_greenGain.slider && m_blueGain.slider;
+    if (!rgbAvailable) {
+        for (const RgbPresetAction &preset : m_rgbPresetActions) {
+            QSignalBlocker blocker(preset.action);
+            preset.action->setChecked(false);
+        }
+        m_activePresetAction->setText(QStringLiteral("Текущий: —"));
+        return;
+    }
+
+    const int r = m_redGain.slider->value();
+    const int g = m_greenGain.slider->value();
+    const int b = m_blueGain.slider->value();
+    QString activeName = QStringLiteral("Пользовательский");
+    for (const RgbPresetAction &preset : m_rgbPresetActions) {
+        const bool matches = (r == preset.red && g == preset.green && b == preset.blue);
+        {
+            QSignalBlocker blocker(preset.action);
+            preset.action->setChecked(matches);
+        }
+        if (matches)
+            activeName = preset.action->text();
+    }
+    m_activePresetAction->setText(QStringLiteral("Текущий: %1").arg(activeName));
 }
 
 void TrayController::writeFeature(Feature &feature)
@@ -364,7 +430,43 @@ void TrayController::writeFeature(Feature &feature)
     }
     feature.label->setText(QStringLiteral("%1: %2").arg(feature.title).arg(actual));
     QSettings().setValue(feature.settingsKey, actual);
+    updateRgbPresetIndicators();
     refreshTooltip();
+}
+
+void TrayController::showTrayMenu()
+{
+    if (!m_menu)
+        return;
+
+    m_menu->ensurePolished();
+    const QSize hint = m_menu->sizeHint();
+    const QPoint cursorPos = QCursor::pos();
+    QScreen *screen = QGuiApplication::screenAt(cursorPos);
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+
+    if (screen) {
+        // Не даём меню уйти за панель задач: позиционируем в пределах
+        // availableGeometry (рабочая область без панели задач) и при нехватке
+        // места снизу открываем меню над курсором.
+        const QRect available = screen->availableGeometry();
+        int x = cursorPos.x();
+        int y = cursorPos.y();
+        if (x + hint.width() > available.right() + 1)
+            x = available.right() - hint.width() + 1;
+        if (x < available.left())
+            x = available.left();
+        if (y + hint.height() > available.bottom() + 1)
+            y = cursorPos.y() - hint.height() - 4;
+        if (y < available.top())
+            y = available.top();
+        m_menu->popup(QPoint(x, y));
+    } else {
+        m_menu->popup(cursorPos);
+    }
+    m_menu->raise();
+    m_menu->activateWindow();
 }
 
 void TrayController::refreshTooltip()
