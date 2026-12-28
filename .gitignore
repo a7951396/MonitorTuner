@@ -9,6 +9,7 @@ diagnostics/reports/
 
 # Qt / build
 build/
+dist/
 *.obj
 *.user
 

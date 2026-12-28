@@ -22,10 +22,14 @@ MonitorBrightness/
     CMakeLists.txt
     AppInfo.h             # единая точка имени программы (MonitorTuner)
     ScaleMath.h           # пересчёт процентов/абсолютных значений VCP (покрыт тестами)
+    MonitorTuner.rc       # ресурсы Windows: иконка exe и версия 1.0.0
+    MonitorTuner.ico      # иконка приложения и установщика
     main.cpp              # QApplication, миграция QSettings и автозапуска, один экземпляр (QLockFile + QLocalServer), запуск TrayController
     TrayController.h/.cpp # иконка в трее, всплывающая панель, ползунки, QSettings, запись VCP
     ddc/DdcMonitor.h/.cpp # обёртка над Win32 dxva2 (VCP read/write, перечисление и выбор монитора)
     tests/tst_scalemath.cpp # Qt Test для ScaleMath (цель tst_scalemath, ctest)
+  installer/MonitorTuner.iss # скрипт Inno Setup (установщик dist/MonitorTuner-Setup-<версия>.exe)
+  README.md, LICENSE       # описание для GitHub и лицензия MIT
 ```
 
 ## Трей-приложение (этап 2)
@@ -49,6 +53,7 @@ MonitorBrightness/
 - После сборки CMake автоматически запускает `windeployqt` (`Qt6::windeployqt`) и копирует Qt DLL и плагины (`platforms`, `styles` и др.) в `app/build/` — exe запускается напрямую, без Qt в PATH.
 - Тесты: `app/build/tst_scalemath.exe` (Qt6::Test, цель `tst_scalemath`, регистрируется в CTest). Для запуска напрямую нужен `D:\Qt\6.12.1\msvc2022_64\bin` в `PATH` (DLL `Qt6Test.dll`/`Qt6Core.dll`); `ctest` запускается из каталога сборки.
 - Особенность среды: в системном `PATH` есть запись с незакрытой кавычкой (`...Network Monitor 3";...`), из-за которой `vcvars64.bat`/`vsdevcmd.bat` завершается с ошибкой. Перед вызовом vcvars64 кавычки из `PATH` удаляются локально в процессе сборки; системный `PATH` не изменялся.
+- Установщик: Inno Setup 7, скрипт `installer/MonitorTuner.iss`, сборка `"C:\Program Files\Inno Setup 7\ISCC.exe" installer\MonitorTuner.iss`; результат — `dist/MonitorTuner-Setup-1.0.0.exe` (каталог `dist/` в `.gitignore`, установочник загружается в GitHub Release). Установка в `Program Files\MonitorTuner` (или в пользовательский каталог без прав администратора), ярлыки в меню «Пуск» и (опционально) на рабочем столе, удаление записи автозапуска `MonitorTuner` при деинсталляции.
 
 ## Стек
 

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(MonitorTuner VERSION 0.1.0 LANGUAGES CXX)
+project(MonitorTuner VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,9 +21,25 @@ qt_add_executable(MonitorTuner
 
 target_link_libraries(MonitorTuner PRIVATE Qt6::Widgets Qt6::Network dxva2)
 
+if (WIN32)
+    # Ресурсы Windows (иконка exe и версия) компилируем напрямую через rc.exe.
+    find_program(MT_RC_COMPILER NAMES rc.exe REQUIRED)
+    set(MT_RC_RESOURCE "${CMAKE_CURRENT_BINARY_DIR}/MonitorTuner.res")
+    add_custom_command(
+        OUTPUT "${MT_RC_RESOURCE}"
+        COMMAND "${MT_RC_COMPILER}" /nologo /fo "${MT_RC_RESOURCE}" "${CMAKE_CURRENT_SOURCE_DIR}/MonitorTuner.rc"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/MonitorTuner.rc" "${CMAKE_CURRENT_SOURCE_DIR}/MonitorTuner.ico"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        COMMENT "Компиляция ресурсов Windows (иконка и версия)"
+        VERBATIM
+    )
+    set_source_files_properties("${MT_RC_RESOURCE}" PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
+    target_sources(MonitorTuner PRIVATE "${MT_RC_RESOURCE}")
+endif()
+
 if (MSVC)
     # Исходники в UTF-8 (кириллица в строковых литералах).
-    target_compile_options(MonitorTuner PRIVATE /utf-8)
+    target_compile_options(MonitorTuner PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/utf-8>")
 endif()
 
 set_target_properties(MonitorTuner PROPERTIES

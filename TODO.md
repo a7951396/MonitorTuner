@@ -33,6 +33,7 @@
 - [x] Тесты `ScaleMath` (Qt Test `tst_scalemath`): 7 проверок, пройдены
 - [x] Пользователь выбрал `MonitorTuner`; переименованы `AppInfo.h`, CMake target/exe (`app/build/MonitorTuner.exe`), `QSettings` (`HKCU\Software\MonitorTuner\MonitorTuner`), ключ автозапуска; миграция `QSettings` (`target/*`, `targetPercent/*`, `autoApply`, `monitor/key`) и автозапуска из `MonitorBrightness` и `BrightPerch` — проверена
 - [x] Qt Test `ScaleMath` (`tst_scalemath`): 7 проверок, пройдены; UI-проверки `MonitorTuner.exe` (Esc, кнопка закрытия, повторный запуск, меню «Пуск», `--autostart`) пройдены
-- [ ] Решить судьбу ветки `feature/cinema-profile`: влить в `main` после подтверждения пользователя
+- [x] Ветка `feature/cinema-profile` влита в `main`; релиз `v1.0.0` опубликован на GitHub с установщиком `MonitorTuner-Setup-1.0.0.exe`
+- [x] Добавлены `README.md`, `LICENSE` (MIT, a7951396), иконка и ресурсы версии; собран и проверен установщик Inno Setup
 - [ ] При необходимости: проверить видимый эффект 0x6C/0x6E/0x70 (Video black level R/G/B); gamma-коррекция GPU вне объёма, если пользователь не изменит решение
 - [ ] Уточнить расхождение baseline: яркость 55 (диагностика) vs текущее значение пользователя 68
