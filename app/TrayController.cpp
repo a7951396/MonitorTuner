@@ -3,10 +3,12 @@
 #include <QAction>
 #include <QCoreApplication>
 #include <QCursor>
+#include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
 #include <QList>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPixmap>
 #include <QRadialGradient>
@@ -15,13 +17,39 @@
 #include <QSlider>
 #include <QSystemTrayIcon>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QWidgetAction>
 
+#include <functional>
 #include <utility>
 
 namespace {
+
+// Ползунок с перехватом средней кнопки мыши: сброс на значение по умолчанию.
+class ResetSlider : public QSlider
+{
+public:
+    explicit ResetSlider(QWidget *parent = nullptr)
+        : QSlider(Qt::Horizontal, parent)
+    {
+    }
+
+    std::function<void()> onReset;
+
+protected:
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::MiddleButton) {
+            if (onReset)
+                onReset();
+            event->accept();
+            return;
+        }
+        QSlider::mousePressEvent(event);
+    }
+};
 
 QIcon makeTrayIcon()
 {
@@ -54,13 +82,13 @@ QIcon makeTrayIcon()
 TrayController::TrayController(QObject *parent)
     : QObject(parent)
 {
-    setupFeature(m_brightness, QStringLiteral("target/brightness"), QStringLiteral("Яркость"), 0x10);
-    setupFeature(m_contrast, QStringLiteral("target/contrast"), QStringLiteral("Контраст"), 0x12);
+    setupFeature(m_brightness, QStringLiteral("target/brightness"), QStringLiteral("Яркость"), 0x10, 50);
+    setupFeature(m_contrast, QStringLiteral("target/contrast"), QStringLiteral("Контраст"), 0x12, 50);
     // RGB-gain (MCCS 0x16/0x18/0x1A): доступная через DDC/CI цветокоррекция.
     // Скрытые параметры пресета «Кино» (гамма, оттенок, насыщенность) по VCP не отдаются.
-    setupFeature(m_redGain, QStringLiteral("target/redGain"), QStringLiteral("Красный (усиление)"), 0x16);
-    setupFeature(m_greenGain, QStringLiteral("target/greenGain"), QStringLiteral("Зелёный (усиление)"), 0x18);
-    setupFeature(m_blueGain, QStringLiteral("target/blueGain"), QStringLiteral("Синий (усиление)"), 0x1A);
+    setupFeature(m_redGain, QStringLiteral("target/redGain"), QStringLiteral("Красный (усиление)"), 0x16, 100);
+    setupFeature(m_greenGain, QStringLiteral("target/greenGain"), QStringLiteral("Зелёный (усиление)"), 0x18, 100);
+    setupFeature(m_blueGain, QStringLiteral("target/blueGain"), QStringLiteral("Синий (усиление)"), 0x1A, 100);
 
     buildTray();
     readInitialState();
@@ -74,11 +102,13 @@ TrayController::~TrayController()
     m_menu = nullptr;
 }
 
-void TrayController::setupFeature(Feature &feature, const QString &settingsKey, const QString &title, quint8 code)
+void TrayController::setupFeature(Feature &feature, const QString &settingsKey, const QString &title, quint8 code,
+                                  int defaultValue)
 {
     feature.settingsKey = settingsKey;
     feature.title = title;
     feature.code = code;
+    feature.defaultValue = defaultValue;
 
     // Запись с задержкой, чтобы не слать DDC/CI-команду на каждый шаг ползунка.
     feature.timer = new QTimer(this);
@@ -102,6 +132,40 @@ void TrayController::buildTray()
     m_menu->addAction(createSliderRow(m_redGain));
     m_menu->addAction(createSliderRow(m_greenGain));
     m_menu->addAction(createSliderRow(m_blueGain));
+
+    // Цветовые пресеты (RGB-gain). Значения — приближённые множители под
+    // цветовую температуру; точная калибровка конкретной панели без колориметра
+    // невозможна, поэтому пресеты лишь задают стартовый баланс для подстройки.
+    QMenu *presetsMenu = m_menu->addMenu(QStringLiteral("Цветовые пресеты (RGB)"));
+    struct RgbPreset
+    {
+        const char *name;
+        int red;
+        int green;
+        int blue;
+    };
+    static const RgbPreset presets[] = {
+        {"Нейтральный (6500K)", 100, 100, 92},
+        {"Кино (мягкий тёплый)", 100, 99, 88},
+        {"Тёплый (5500K)", 100, 97, 84},
+        {"Очень тёплый (4500K)", 100, 94, 76},
+        {"Ночной (3500K)", 100, 90, 66},
+        {"Холодный (7500K)", 97, 99, 100},
+    };
+    for (const RgbPreset &preset : presets) {
+        QAction *action = presetsMenu->addAction(QString::fromUtf8(preset.name));
+        const int red = preset.red;
+        const int green = preset.green;
+        const int blue = preset.blue;
+        connect(action, &QAction::triggered, this, [this, red, green, blue]() { applyRgbPreset(red, green, blue); });
+    }
+    presetsMenu->addSeparator();
+    QAction *resetAllAction = presetsMenu->addAction(QStringLiteral("Сбросить все ползунки"));
+    connect(resetAllAction, &QAction::triggered, this, [this]() {
+        for (Feature *feature : {&m_brightness, &m_contrast, &m_redGain, &m_greenGain, &m_blueGain})
+            resetFeature(*feature);
+    });
+
     m_menu->addSeparator();
 
     m_autoApplyAction = m_menu->addAction(QStringLiteral("Применять сохранённые значения при запуске"));
@@ -130,16 +194,31 @@ QAction *TrayController::createSliderRow(Feature &feature)
     layout->setSpacing(4);
 
     auto *label = new QLabel(QStringLiteral("%1: —").arg(feature.title), row);
-    auto *slider = new QSlider(Qt::Horizontal, row);
+    auto *resetButton = new QToolButton(row);
+    resetButton->setText(QStringLiteral("Сброс"));
+    resetButton->setAutoRaise(true);
+    resetButton->setToolTip(QStringLiteral("Сбросить на значение по умолчанию (или средняя кнопка мыши по ползунку)"));
+
+    auto *header = new QHBoxLayout();
+    header->setContentsMargins(0, 0, 0, 0);
+    header->addWidget(label);
+    header->addStretch();
+    header->addWidget(resetButton);
+
+    auto *slider = new ResetSlider(row);
     slider->setMinimumWidth(180);
     slider->setRange(0, 100);
+    slider->setToolTip(QStringLiteral("Средняя кнопка мыши — сбросить на значение по умолчанию"));
 
-    layout->addWidget(label);
+    layout->addLayout(header);
     layout->addWidget(slider);
 
     feature.label = label;
+    feature.resetButton = resetButton;
     feature.slider = slider;
 
+    slider->onReset = [this, &feature]() { resetFeature(feature); };
+    connect(resetButton, &QToolButton::clicked, this, [this, &feature]() { resetFeature(feature); });
     connect(slider, &QSlider::valueChanged, this, [this, &feature](int value) {
         feature.label->setText(QStringLiteral("%1: %2").arg(feature.title).arg(value));
         onSliderMoved(feature);
@@ -166,6 +245,7 @@ void TrayController::readInitialState()
         for (Feature *feature : features) {
             feature->available = false;
             feature->slider->setEnabled(false);
+            feature->resetButton->setEnabled(false);
             feature->label->setText(QStringLiteral("%1: —").arg(feature->title));
         }
         m_statusAction->setText(QStringLiteral("DDC/CI недоступен: %1").arg(error));
@@ -180,6 +260,7 @@ void TrayController::readInitialState()
         if (!m_monitor.getVcp(feature->code, &current, &maximum) || maximum == 0) {
             feature->available = false;
             feature->slider->setEnabled(false);
+            feature->resetButton->setEnabled(false);
             feature->label->setText(QStringLiteral("%1: —").arg(feature->title));
             continue;
         }
@@ -223,6 +304,40 @@ void TrayController::onSliderMoved(Feature &feature)
     if (!feature.available)
         return;
     feature.timer->start();
+}
+
+void TrayController::resetFeature(Feature &feature)
+{
+    if (!feature.available || !feature.slider)
+        return;
+    const int target = qBound(0, feature.defaultValue, static_cast<int>(feature.maximum));
+    {
+        QSignalBlocker blocker(feature.slider);
+        feature.slider->setValue(target);
+    }
+    feature.label->setText(QStringLiteral("%1: %2").arg(feature.title).arg(target));
+    feature.timer->start();
+}
+
+void TrayController::applyRgbPreset(int red, int green, int blue)
+{
+    const struct
+    {
+        Feature *feature;
+        int value;
+    } targets[] = {{&m_redGain, red}, {&m_greenGain, green}, {&m_blueGain, blue}};
+    for (const auto &target : targets) {
+        Feature &feature = *target.feature;
+        if (!feature.available || !feature.slider)
+            continue;
+        const int value = qBound(0, target.value, static_cast<int>(feature.maximum));
+        {
+            QSignalBlocker blocker(feature.slider);
+            feature.slider->setValue(value);
+        }
+        feature.label->setText(QStringLiteral("%1: %2").arg(feature.title).arg(value));
+        feature.timer->start();
+    }
 }
 
 void TrayController::writeFeature(Feature &feature)
