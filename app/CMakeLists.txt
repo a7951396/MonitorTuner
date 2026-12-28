@@ -27,3 +27,12 @@ endif()
 set_target_properties(MonitorBrightness PROPERTIES
     WIN32_EXECUTABLE TRUE
 )
+
+if (WIN32)
+    # Копируем DLL Qt и плагин platforms рядом с exe, чтобы приложение
+    # запускалось напрямую, без Qt в PATH.
+    add_custom_command(TARGET MonitorBrightness POST_BUILD
+        COMMAND Qt6::windeployqt --no-translations --no-compiler-runtime "$<TARGET_FILE:MonitorBrightness>"
+        COMMENT "Развёртывание Qt рядом с MonitorBrightness.exe (windeployqt)"
+    )
+endif()

@@ -33,6 +33,7 @@ MonitorBrightness/
 
 - Тулчейн: MSVC 18 (`vcvars64.bat`), Qt 6.12.1 `D:\Qt\6.12.1\msvc2022_64`, CMake `D:\Qt\Tools\CMake_64\bin`, Ninja `D:\Qt\Tools\Ninja\ninja.exe`.
 - Сборка: `cmake -S app -B app/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=D:\Qt\6.12.1\msvc2022_64 && cmake --build app/build` из окружения vcvars64 с Ninja в `PATH`. Результат — `app/build/MonitorBrightness.exe` (каталог `build/` в .gitignore).
+- После сборки CMake автоматически запускает `windeployqt` (`Qt6::windeployqt`) и копирует Qt DLL и плагины (`platforms`, `styles` и др.) в `app/build/` — exe запускается напрямую, без Qt в PATH.
 - Особенность среды: в системном `PATH` есть запись с незакрытой кавычкой (`...Network Monitor 3";...`), из-за которой `vcvars64.bat`/`vsdevcmd.bat` завершается с ошибкой. Перед вызовом vcvars64 кавычки из `PATH` удаляются локально в процессе сборки; системный `PATH` не изменялся.
 
 ## Стек
