@@ -127,9 +127,11 @@ int main(int argc, char *argv[])
         }
     });
 
+    // При любом запуске (включая автозапуск Windows) программа стартует свёрнутой
+    // в трей; панель открывается кликом по иконке трея или повторным запуском exe.
+    // Флаг --show оставлен для явного открытия панели (диагностика и автотесты).
     const QStringList args = QCoreApplication::arguments();
-    const bool autostart = args.contains(QStringLiteral("--autostart"));
-    if (!autostart || args.contains(QStringLiteral("--show")))
+    if (args.contains(QStringLiteral("--show")))
         QTimer::singleShot(0, &controller, &TrayController::showPanel);
     return app.exec();
 }

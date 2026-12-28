@@ -8,7 +8,6 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
-#include <QCursor>
 #include <QDir>
 #include <QEvent>
 #include <QFont>
@@ -772,8 +771,14 @@ void TrayController::showPanel()
     if (!m_panel)
         return;
     m_panel->ensurePolished();
-    const QPoint cursorPos = QCursor::pos();
-    QScreen *screen = QGuiApplication::screenAt(cursorPos);
+    // Экран выбираем по положению иконки трея (панель открывается возле неё,
+    // а не возле курсора: курсор может оказаться в центре экрана).
+    QRect trayRect;
+    if (m_trayIcon)
+        trayRect = m_trayIcon->geometry();
+    QScreen *screen = nullptr;
+    if (!trayRect.isEmpty())
+        screen = QGuiApplication::screenAt(trayRect.center());
     if (!screen)
         screen = QGuiApplication::primaryScreen();
 
@@ -782,23 +787,20 @@ void TrayController::showPanel()
     const int contentHeight = m_panelContent ? m_panelContent->sizeHint().height() : m_panel->sizeHint().height();
     const QSize size(430, qMin(contentHeight + 2, maxHeight));
     if (screen) {
-        // Позиционируем панель в пределах рабочей области экрана (без панели задач).
+        // Фиксируем панель в правом нижнем углу рабочей области (возле трея,
+        // без наезда на панель задач), независимо от положения курсора.
         const QRect available = screen->availableGeometry();
-        int x = cursorPos.x();
-        int y = cursorPos.y();
-        if (x + size.width() > available.right() + 1)
-            x = available.right() - size.width() + 1;
+        int x = available.right() + 1 - size.width() - 8;
+        int y = available.bottom() + 1 - size.height() - 8;
         if (x < available.left())
             x = available.left();
-        if (y + size.height() > available.bottom() + 1)
-            y = cursorPos.y() - size.height() - 8;
         if (y < available.top())
             y = available.top();
         m_panel->resize(size);
         m_panel->move(x, y);
     } else {
         m_panel->resize(size);
-        m_panel->move(cursorPos);
+        m_panel->move(trayRect.topLeft());
     }
     m_panel->show();
     activatePanelWindow(m_panel);
