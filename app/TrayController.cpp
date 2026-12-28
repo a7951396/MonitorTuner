@@ -3,6 +3,7 @@
 #include <QAction>
 #include <QCoreApplication>
 #include <QCursor>
+#include <QDir>
 #include <QFont>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -29,6 +30,8 @@
 #include <utility>
 
 namespace {
+
+const QString kProgramName = QStringLiteral("BrightPerch");
 
 // Ползунок с перехватом средней кнопки мыши: сброс на значение по умолчанию.
 class ResetSlider : public QSlider
@@ -188,6 +191,10 @@ void TrayController::buildTray()
         QSettings().setValue(QStringLiteral("autoApply"), checked);
     });
 
+    m_autostartAction = m_menu->addAction(QStringLiteral("Запускать при входе в Windows"));
+    m_autostartAction->setCheckable(true);
+    connect(m_autostartAction, &QAction::toggled, this, [this](bool checked) { setAutostartEnabled(checked); });
+
     QAction *quitAction = m_menu->addAction(QStringLiteral("Выход"));
     connect(quitAction, &QAction::triggered, qApp, &QCoreApplication::quit);
 
@@ -266,6 +273,7 @@ void TrayController::readInitialState()
         QSignalBlocker blocker(m_autoApplyAction);
         m_autoApplyAction->setChecked(autoApply);
     }
+    loadAutostartSetting();
 
     const QList<Feature *> features = {&m_brightness, &m_contrast, &m_redGain, &m_greenGain, &m_blueGain};
 
@@ -279,7 +287,7 @@ void TrayController::readInitialState()
         }
         m_statusAction->setText(QStringLiteral("DDC/CI недоступен: %1").arg(error));
         m_statusAction->setVisible(true);
-        m_trayIcon->setToolTip(QStringLiteral("MonitorBrightness — монитор не найден"));
+        m_trayIcon->setToolTip(kProgramName + QStringLiteral(" — монитор не найден"));
         updateRgbPresetIndicators();
         return;
     }
@@ -472,6 +480,7 @@ void TrayController::showTrayMenu()
 void TrayController::refreshTooltip()
 {
     QStringList parts;
+    parts << kProgramName;
     if (m_brightness.available && m_brightness.slider)
         parts << QStringLiteral("Яркость: %1").arg(m_brightness.slider->value());
     if (m_contrast.available && m_contrast.slider)
@@ -481,15 +490,46 @@ void TrayController::refreshTooltip()
                      .arg(m_redGain.slider->value())
                      .arg(m_greenGain.slider->value())
                      .arg(m_blueGain.slider->value());
-    if (parts.isEmpty()) {
-        m_trayIcon->setToolTip(QStringLiteral("MonitorBrightness"));
-        return;
-    }
     m_trayIcon->setToolTip(parts.join(QLatin1Char('\n')));
+}
+
+void TrayController::loadAutostartSetting()
+{
+    if (!m_autostartAction)
+        return;
+    QSettings run(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
+                  QSettings::NativeFormat);
+    const bool enabled = run.contains(kProgramName);
+    {
+        QSignalBlocker blocker(m_autostartAction);
+        m_autostartAction->setChecked(enabled);
+    }
+    // Если автозапуск включён, обновляем путь на текущее расположение exe
+    // (полезно, если папку с программой перенесли).
+    if (enabled) {
+        const QString expected = QLatin1Char('"') + QDir::toNativeSeparators(QCoreApplication::applicationFilePath())
+                                 + QLatin1Char('"');
+        if (run.value(kProgramName).toString() != expected)
+            run.setValue(kProgramName, expected);
+    }
+}
+
+void TrayController::setAutostartEnabled(bool enabled)
+{
+    QSettings run(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
+                  QSettings::NativeFormat);
+    if (enabled) {
+        const QString path = QLatin1Char('"') + QDir::toNativeSeparators(QCoreApplication::applicationFilePath())
+                             + QLatin1Char('"');
+        run.setValue(kProgramName, path);
+    } else {
+        run.remove(kProgramName);
+    }
+    run.sync();
 }
 
 void TrayController::showDdcError(const QString &text)
 {
     if (m_trayIcon)
-        m_trayIcon->showMessage(QStringLiteral("MonitorBrightness"), text, QSystemTrayIcon::Warning, 4000);
+        m_trayIcon->showMessage(kProgramName, text, QSystemTrayIcon::Warning, 4000);
 }

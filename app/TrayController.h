@@ -57,6 +57,8 @@ private:
     void writeFeature(Feature &feature);
     void updateRgbPresetIndicators();
     void showTrayMenu();
+    void loadAutostartSetting();
+    void setAutostartEnabled(bool enabled);
     void refreshTooltip();
     void showDdcError(const QString &text);
 
@@ -73,4 +75,5 @@ private:
     QVector<RgbPresetAction> m_rgbPresetActions;
     QAction *m_statusAction = nullptr;
     QAction *m_autoApplyAction = nullptr;
+    QAction *m_autostartAction = nullptr;
 };
