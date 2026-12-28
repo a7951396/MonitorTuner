@@ -12,6 +12,7 @@ qt_standard_project_setup()
 qt_add_executable(BrightPerch
     main.cpp
     AppInfo.h
+    ScaleMath.h
     TrayController.h
     TrayController.cpp
     ddc/DdcMonitor.h
@@ -36,4 +37,14 @@ if (WIN32)
         COMMAND Qt6::windeployqt --no-translations --no-compiler-runtime "$<TARGET_FILE:BrightPerch>"
         COMMENT "Развёртывание Qt рядом с BrightPerch.exe (windeployqt)"
     )
+endif()
+
+include(CTest)
+if (BUILD_TESTING)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    qt_add_executable(tst_scalemath tests/tst_scalemath.cpp ScaleMath.h)
+    target_include_directories(tst_scalemath PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(tst_scalemath PRIVATE Qt6::Test)
+    set_target_properties(tst_scalemath PROPERTIES WIN32_EXECUTABLE FALSE)
+    add_test(NAME tst_scalemath COMMAND tst_scalemath)
 endif()

@@ -21,9 +21,11 @@ MonitorBrightness/
   app/                    # этап 2: трей-приложение Qt 6 (C++, MSVC)
     CMakeLists.txt
     AppInfo.h             # единая точка имени программы (временно BrightPerch)
+    ScaleMath.h           # пересчёт процентов/абсолютных значений VCP (покрыт тестами)
     main.cpp              # QApplication, миграция QSettings, один экземпляр (QLockFile + QLocalServer), запуск TrayController
     TrayController.h/.cpp # иконка в трее, всплывающая панель, ползунки, QSettings, запись VCP
     ddc/DdcMonitor.h/.cpp # обёртка над Win32 dxva2 (VCP read/write, перечисление и выбор монитора)
+    tests/tst_scalemath.cpp # Qt Test для ScaleMath (цель tst_scalemath, ctest)
 ```
 
 ## Трей-приложение (этап 2)
@@ -37,7 +39,7 @@ MonitorBrightness/
 - Один экземпляр: `QLockFile` в `%TEMP%` + `QLocalServer` (QTcpServer-подобный локальный сокет) для команды `show`; повторный запуск завершается сразу. Для этого подключён `Qt6::Network`.
 - Gamma (MCCS 0x72) и резкость (0x87) на GW2255 через DDC/CI недоступны: в capabilities их нет, полный скан 0x00–0xFF ответа по ним не дал. В приложение не добавлены.
 - Режим «Удержание» (`HoldWorker`) удалён (ветка `feature/cinema-profile`): постоянная перезапись яркости вызывала видимое мигание в «Кино» и не давала надёжного результата.
-- Настройки — `QSettings` (`HKCU\Software\BrightPerch\BrightPerch`, до переименования — `HKCU\Software\MonitorBrightness\MonitorBrightness`): ключи `target/brightness`, `target/contrast`, `target/redGain`, `target/greenGain`, `target/blueGain`, `autoApply` (по умолчанию `true`). При старте `migrateLegacySettings()` копирует отсутствующие ключи из старого пути; старые ключи не удаляются.
+- Настройки — `QSettings` (`HKCU\Software\BrightPerch\BrightPerch`, до переименования — `HKCU\Software\MonitorBrightness\MonitorBrightness`): целевые значения в процентах `targetPercent/brightness`, `targetPercent/contrast`, `targetPercent/redGain`, `targetPercent/greenGain`, `targetPercent/blueGain`; старые абсолютные `target/*` мигрируют при первом чтении; `autoApply` (по умолчанию `true`), `monitor/key`. При старте `migrateLegacySettings()` копирует отсутствующие ключи из старого пути; старые ключи не удаляются.
 - Левый и правый клик по иконке открывают/скрывают панель; приложение не завершается при закрытии окон (`setQuitOnLastWindowClosed(false)`).
 
 ## Сборка трей-приложения
@@ -45,6 +47,7 @@ MonitorBrightness/
 - Тулчейн: MSVC 18 (`vcvars64.bat`), Qt 6.12.1 `D:\Qt\6.12.1\msvc2022_64`, CMake `D:\Qt\Tools\CMake_64\bin`, Ninja `D:\Qt\Tools\Ninja\ninja.exe`.
 - Сборка: `cmake -S app -B app/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=D:\Qt\6.12.1\msvc2022_64 && cmake --build app/build` из окружения vcvars64 с Ninja в `PATH`. Результат — `app/build/BrightPerch.exe` (каталог `build/` в .gitignore; старое имя exe `MonitorBrightness.exe` могло остаться в `app/build/` от прежних сборок).
 - После сборки CMake автоматически запускает `windeployqt` (`Qt6::windeployqt`) и копирует Qt DLL и плагины (`platforms`, `styles` и др.) в `app/build/` — exe запускается напрямую, без Qt в PATH.
+- Тесты: `app/build/tst_scalemath.exe` (Qt6::Test, цель `tst_scalemath`, регистрируется в CTest). Для запуска напрямую нужен `D:\Qt\6.12.1\msvc2022_64\bin` в `PATH` (DLL `Qt6Test.dll`/`Qt6Core.dll`); `ctest` запускается из каталога сборки.
 - Особенность среды: в системном `PATH` есть запись с незакрытой кавычкой (`...Network Monitor 3";...`), из-за которой `vcvars64.bat`/`vsdevcmd.bat` завершается с ошибкой. Перед вызовом vcvars64 кавычки из `PATH` удаляются локально в процессе сборки; системный `PATH` не изменялся.
 
 ## Стек
