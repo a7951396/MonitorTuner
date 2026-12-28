@@ -13,6 +13,8 @@ qt_add_executable(MonitorBrightness
     main.cpp
     TrayController.h
     TrayController.cpp
+    HoldWorker.h
+    HoldWorker.cpp
     ddc/DdcMonitor.h
     ddc/DdcMonitor.cpp
 )

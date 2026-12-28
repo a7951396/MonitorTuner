@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QString>
 
+#include "HoldWorker.h"
 #include "ddc/DdcMonitor.h"
 
 class QAction;
@@ -42,12 +43,16 @@ private:
     void writeFeature(Feature &feature);
     void refreshTooltip();
     void showDdcError(const QString &text);
+    void syncHoldTargets();
+    void applyHoldSetting(bool enabled);
 
     DdcMonitor m_monitor;
+    HoldWorker *m_holdWorker = nullptr;
     Feature m_brightness;
     Feature m_contrast;
     QSystemTrayIcon *m_trayIcon = nullptr;
     QMenu *m_menu = nullptr;
     QAction *m_statusAction = nullptr;
+    QAction *m_holdAction = nullptr;
     QAction *m_autoApplyAction = nullptr;
 };
