@@ -3,11 +3,9 @@
 #include <QObject>
 #include <QString>
 
-#include "HoldWorker.h"
 #include "ddc/DdcMonitor.h"
 
 class QAction;
-class QActionGroup;
 class QLabel;
 class QMenu;
 class QSlider;
@@ -15,7 +13,7 @@ class QSystemTrayIcon;
 class QTimer;
 class QWidget;
 
-// Иконка в трее, меню и запись яркости/контраста через DDC/CI.
+// Иконка в трее, меню и запись яркости/контраста/RGB-gain через DDC/CI.
 class TrayController : public QObject
 {
     Q_OBJECT
@@ -44,18 +42,15 @@ private:
     void writeFeature(Feature &feature);
     void refreshTooltip();
     void showDdcError(const QString &text);
-    void syncHoldTargets();
-    void applyHoldSetting(bool enabled);
 
     DdcMonitor m_monitor;
-    HoldWorker *m_holdWorker = nullptr;
     Feature m_brightness;
     Feature m_contrast;
+    Feature m_redGain;
+    Feature m_greenGain;
+    Feature m_blueGain;
     QSystemTrayIcon *m_trayIcon = nullptr;
     QMenu *m_menu = nullptr;
     QAction *m_statusAction = nullptr;
-    QAction *m_holdAction = nullptr;
-    QMenu *m_holdIntervalMenu = nullptr;
-    QActionGroup *m_holdIntervalGroup = nullptr;
     QAction *m_autoApplyAction = nullptr;
 };

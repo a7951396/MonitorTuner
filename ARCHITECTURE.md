@@ -15,21 +15,22 @@ MonitorBrightness/
     watchdog.py           # наблюдение за откатом яркости после записи
     verify_watchdog_summary.py # офлайн-перепроверка сводки watchdog
     revert_probe.py       # частый опрос отката яркости/контраста в пресете (с возвратом состояния)
+    scan_presets.py       # чтение всех VCP-кодов 0x00–0xFF в пресетах 4/5/8/11
+    probe_extra_controls.py # проверка записи 0x0C и 0x6C/0x6E/0x70
     reports/              # JSON-отчёты (в .gitignore)
   app/                    # этап 2: трей-приложение Qt 6 (C++, MSVC)
     CMakeLists.txt
     main.cpp              # QApplication, имена для QSettings, запуск TrayController
     TrayController.h/.cpp # иконка в трее, меню, ползунки, QSettings, запись VCP
-    HoldWorker.h/.cpp     # поток постоянной перезаписи яркости/контраста (режим «Удержание»)
     ddc/DdcMonitor.h/.cpp # обёртка над Win32 dxva2 (VCP read/write)
 ```
 
 ## Трей-приложение (этап 2)
 
 - `DdcMonitor` — RAII-обёртка над Win32 dxva2 API (по образцу `monitorcontrol/vcp/vcp_windows.py`): `EnumDisplayMonitors` → `GetNumberOfPhysicalMonitorsFromHMONITOR` → `GetPhysicalMonitorsFromHMONITOR` → `GetVCPFeatureAndVCPFeatureReply` / `SetVCPFeature` → `DestroyPhysicalMonitor` в деструкторе. При `open()` выбирается первый физический монитор, ответивший на VCP 0x10; остальные хэндлы закрываются. Линковка `dxva2.lib`. Признак открытого монитора — отдельный флаг `m_open`, а не ненулевой хэндл: dxva2 может вернуть хэндл `0` (валидный псевдо-хэндл первого физического монитора).
-- `TrayController` — `QSystemTrayIcon` + `QMenu`: два `QWidgetAction` с ползунками (яркость 0x10, контраст 0x12), чекбокс «Применять сохранённые значения при запуске», «Выход». Запись в монитор с задержкой 200 мс после движения ползунка; после записи — readback. При старте читаются текущие значения и максимумы; при включённой опции сохранённые целевые значения записываются, если отличаются от текущих. Ошибки DDC/CI показываются всплывающим уведомлением трея.
-- `HoldWorker` (наследник `QThread`) — режим «Удержание яркости» (чекбокс в меню): в отдельном потоке со своим хэндлом `DdcMonitor` периодически перезаписывает целевую яркость 0x10 с настраиваемым периодом (пункт меню «Период удержания»: 0.25 / 0.5 / 1 / 2 с, по умолчанию 0.5 с). Контраст не удерживается — он сохраняется без перезаписи. В режиме удержания readback после записи ползунка игнорируется (сохраняется записанное значение). Частый цикл (каждые 5 мс) отклонён: в «Кино» он вызывает видимое мигание из-за борьбы с прошивкой.
-- Настройки — `QSettings` (`HKCU\Software\MonitorBrightness\MonitorBrightness`): ключи `target/brightness`, `target/contrast`, `autoApply` (по умолчанию `true`), `hold` (по умолчанию `false`), `holdIntervalMs` (по умолчанию `500`).
+- `TrayController` — `QSystemTrayIcon` + `QMenu`: пять `QWidgetAction` с ползунками — яркость 0x10, контраст 0x12 и RGB-gain 0x16/0x18/0x1A (красный/зелёный/синий), чекбокс «Применять сохранённые значения при запуске», «Выход». Запись в монитор с задержкой 200 мс после движения ползунка; после записи — readback. При старте читаются текущие значения и максимумы; при включённой опции сохранённые целевые значения записываются, если отличаются от текущих. Ошибки DDC/CI показываются всплывающим уведомлением трея.
+- Режим «Удержание» (`HoldWorker`) удалён (ветка `feature/cinema-profile`): постоянная перезапись яркости вызывала видимое мигание в «Кино» и не давала надёжного результата.
+- Настройки — `QSettings` (`HKCU\Software\MonitorBrightness\MonitorBrightness`): ключи `target/brightness`, `target/contrast`, `target/redGain`, `target/greenGain`, `target/blueGain`, `autoApply` (по умолчанию `true`).
 - Левый клик по иконке открывает меню; приложение не завершается при закрытии окон (`setQuitOnLastWindowClosed(false)`).
 
 ## Сборка трей-приложения

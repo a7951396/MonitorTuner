@@ -1,11 +1,11 @@
 #include "TrayController.h"
 
 #include <QAction>
-#include <QActionGroup>
 #include <QCoreApplication>
 #include <QCursor>
 #include <QIcon>
 #include <QLabel>
+#include <QList>
 #include <QMenu>
 #include <QPainter>
 #include <QPixmap>
@@ -54,9 +54,13 @@ QIcon makeTrayIcon()
 TrayController::TrayController(QObject *parent)
     : QObject(parent)
 {
-    m_holdWorker = new HoldWorker(this);
     setupFeature(m_brightness, QStringLiteral("target/brightness"), QStringLiteral("Яркость"), 0x10);
     setupFeature(m_contrast, QStringLiteral("target/contrast"), QStringLiteral("Контраст"), 0x12);
+    // RGB-gain (MCCS 0x16/0x18/0x1A): доступная через DDC/CI цветокоррекция.
+    // Скрытые параметры пресета «Кино» (гамма, оттенок, насыщенность) по VCP не отдаются.
+    setupFeature(m_redGain, QStringLiteral("target/redGain"), QStringLiteral("Красный (усиление)"), 0x16);
+    setupFeature(m_greenGain, QStringLiteral("target/greenGain"), QStringLiteral("Зелёный (усиление)"), 0x18);
+    setupFeature(m_blueGain, QStringLiteral("target/blueGain"), QStringLiteral("Синий (усиление)"), 0x1A);
 
     buildTray();
     readInitialState();
@@ -64,7 +68,6 @@ TrayController::TrayController(QObject *parent)
 
 TrayController::~TrayController()
 {
-    m_holdWorker->stopHold();
     if (m_trayIcon)
         m_trayIcon->hide();
     delete m_menu;
@@ -96,30 +99,10 @@ void TrayController::buildTray()
     m_menu->addAction(createSliderRow(m_brightness));
     m_menu->addAction(createSliderRow(m_contrast));
     m_menu->addSeparator();
-
-    // Периодическая перезапись яркости: обход сброса прошивкой в пресетах (например, Кино),
-    // где DDC/CI-чтение возвращает записанное значение, а реальная картинка откатывается.
-    // Контраст не удерживается: он сохраняется без перезаписи.
-    m_holdAction = m_menu->addAction(QStringLiteral("Удерживать яркость (обходить сброс пресета)"));
-    m_holdAction->setCheckable(true);
-    connect(m_holdAction, &QAction::toggled, this, [this](bool checked) {
-        QSettings().setValue(QStringLiteral("hold"), checked);
-        applyHoldSetting(checked);
-    });
-
-    m_holdIntervalMenu = m_menu->addMenu(QStringLiteral("Период удержания"));
-    m_holdIntervalGroup = new QActionGroup(this);
-    m_holdIntervalGroup->setExclusive(true);
-    for (int ms : {250, 500, 1000, 2000}) {
-        QAction *action = m_holdIntervalMenu->addAction(QStringLiteral("%1 с").arg(ms / 1000.0, 0, 'g', 2));
-        action->setCheckable(true);
-        action->setData(ms);
-        m_holdIntervalGroup->addAction(action);
-        connect(action, &QAction::triggered, this, [this, ms]() {
-            QSettings().setValue(QStringLiteral("holdIntervalMs"), ms);
-            m_holdWorker->setIntervalMs(ms);
-        });
-    }
+    m_menu->addAction(createSliderRow(m_redGain));
+    m_menu->addAction(createSliderRow(m_greenGain));
+    m_menu->addAction(createSliderRow(m_blueGain));
+    m_menu->addSeparator();
 
     m_autoApplyAction = m_menu->addAction(QStringLiteral("Применять сохранённые значения при запуске"));
     m_autoApplyAction->setCheckable(true);
@@ -176,9 +159,11 @@ void TrayController::readInitialState()
         m_autoApplyAction->setChecked(autoApply);
     }
 
+    const QList<Feature *> features = {&m_brightness, &m_contrast, &m_redGain, &m_greenGain, &m_blueGain};
+
     QString error;
     if (!m_monitor.open(&error)) {
-        for (Feature *feature : {&m_brightness, &m_contrast}) {
+        for (Feature *feature : features) {
             feature->available = false;
             feature->slider->setEnabled(false);
             feature->label->setText(QStringLiteral("%1: —").arg(feature->title));
@@ -186,12 +171,10 @@ void TrayController::readInitialState()
         m_statusAction->setText(QStringLiteral("DDC/CI недоступен: %1").arg(error));
         m_statusAction->setVisible(true);
         m_trayIcon->setToolTip(QStringLiteral("MonitorBrightness — монитор не найден"));
-        m_holdAction->setEnabled(false);
-        m_holdIntervalMenu->setEnabled(false);
         return;
     }
 
-    for (Feature *feature : {&m_brightness, &m_contrast}) {
+    for (Feature *feature : features) {
         quint32 current = 0;
         quint32 maximum = 0;
         if (!m_monitor.getVcp(feature->code, &current, &maximum) || maximum == 0) {
@@ -232,45 +215,7 @@ void TrayController::readInitialState()
         feature->label->setText(QStringLiteral("%1: %2").arg(feature->title).arg(current));
     }
 
-    // Восстановление режима удержания и периода, если они были сохранены.
-    const int holdIntervalMs = settings.value(QStringLiteral("holdIntervalMs"), 500).toInt();
-    m_holdWorker->setIntervalMs(holdIntervalMs);
-    for (QAction *action : m_holdIntervalGroup->actions())
-        action->setChecked(action->data().toInt() == holdIntervalMs);
-
-    const bool holdEnabled = settings.value(QStringLiteral("hold"), false).toBool();
-    {
-        QSignalBlocker blocker(m_holdAction);
-        m_holdAction->setChecked(holdEnabled);
-    }
-    if (holdEnabled)
-        applyHoldSetting(true);
-
     refreshTooltip();
-}
-
-void TrayController::applyHoldSetting(bool enabled)
-{
-    if (!enabled) {
-        m_holdWorker->stopHold();
-        refreshTooltip();
-        return;
-    }
-    if (!m_monitor.isOpen())
-        return;
-    syncHoldTargets();
-    refreshTooltip();
-}
-
-void TrayController::syncHoldTargets()
-{
-    if (!m_monitor.isOpen())
-        return;
-    if (!m_brightness.available || !m_brightness.slider) {
-        m_holdWorker->stopHold();
-        return;
-    }
-    m_holdWorker->startHold(m_brightness.slider->value());
 }
 
 void TrayController::onSliderMoved(Feature &feature)
@@ -292,15 +237,11 @@ void TrayController::writeFeature(Feature &feature)
     }
 
     // Readback: показываем фактическое значение монитора.
-    // В режиме удержания readback может вернуть значение, которое прошивка
-    // на самом деле не применила, поэтому доверяем записанному значению.
     int actual = value;
-    if (!m_holdWorker->isHolding()) {
-        quint32 current = 0;
-        quint32 maximum = 0;
-        if (m_monitor.getVcp(feature.code, &current, &maximum) && maximum > 0)
-            actual = static_cast<int>(current);
-    }
+    quint32 current = 0;
+    quint32 maximum = 0;
+    if (m_monitor.getVcp(feature.code, &current, &maximum) && maximum > 0)
+        actual = static_cast<int>(current);
 
     {
         QSignalBlocker blocker(feature.slider);
@@ -308,8 +249,6 @@ void TrayController::writeFeature(Feature &feature)
     }
     feature.label->setText(QStringLiteral("%1: %2").arg(feature.title).arg(actual));
     QSettings().setValue(feature.settingsKey, actual);
-    if (m_holdWorker->isHolding())
-        syncHoldTargets();
     refreshTooltip();
 }
 
@@ -320,12 +259,15 @@ void TrayController::refreshTooltip()
         parts << QStringLiteral("Яркость: %1").arg(m_brightness.slider->value());
     if (m_contrast.available && m_contrast.slider)
         parts << QStringLiteral("Контраст: %1").arg(m_contrast.slider->value());
+    if (m_redGain.available && m_greenGain.available && m_blueGain.available)
+        parts << QStringLiteral("RGB: %1/%2/%3")
+                     .arg(m_redGain.slider->value())
+                     .arg(m_greenGain.slider->value())
+                     .arg(m_blueGain.slider->value());
     if (parts.isEmpty()) {
         m_trayIcon->setToolTip(QStringLiteral("MonitorBrightness"));
         return;
     }
-    if (m_holdWorker->isHolding())
-        parts << QStringLiteral("Удержание: вкл");
     m_trayIcon->setToolTip(parts.join(QLatin1Char('\n')));
 }
 
