@@ -25,6 +25,11 @@ void migrateLegacySettings()
         QStringLiteral("target/redGain"),
         QStringLiteral("target/greenGain"),
         QStringLiteral("target/blueGain"),
+        QStringLiteral("targetPercent/brightness"),
+        QStringLiteral("targetPercent/contrast"),
+        QStringLiteral("targetPercent/redGain"),
+        QStringLiteral("targetPercent/greenGain"),
+        QStringLiteral("targetPercent/blueGain"),
         QStringLiteral("autoApply"),
         QStringLiteral("monitor/key"),
     };
@@ -48,6 +53,33 @@ void migrateLegacySettings()
         current.sync();
 }
 
+// Переносим автозапуск из старых имён программы в текущее имя и убираем
+// устаревшие записи, чтобы при входе в Windows не запускался старый exe.
+void migrateLegacyAutostart()
+{
+    QSettings run(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
+                  QSettings::NativeFormat);
+    const QStringList legacyNames = {
+        QStringLiteral("MonitorBrightness"),
+        QStringLiteral("BrightPerch"),
+    };
+    bool changed = false;
+    for (const QString &legacyName : legacyNames) {
+        if (legacyName == appName() || !run.contains(legacyName))
+            continue;
+        if (!run.contains(appName())) {
+            const QString path = QLatin1Char('"')
+                                 + QDir::toNativeSeparators(QCoreApplication::applicationFilePath())
+                                 + QLatin1Char('"') + QStringLiteral(" --autostart");
+            run.setValue(appName(), path);
+        }
+        run.remove(legacyName);
+        changed = true;
+    }
+    if (changed)
+        run.sync();
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -59,6 +91,7 @@ int main(int argc, char *argv[])
     app.setQuitOnLastWindowClosed(false);
 
     migrateLegacySettings();
+    migrateLegacyAutostart();
 
     if (!QSystemTrayIcon::isSystemTrayAvailable())
         return 1;

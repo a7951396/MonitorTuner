@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(BrightPerch VERSION 0.1.0 LANGUAGES CXX)
+project(MonitorTuner VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,7 +9,7 @@ find_package(Qt6 REQUIRED COMPONENTS Widgets Network)
 
 qt_standard_project_setup()
 
-qt_add_executable(BrightPerch
+qt_add_executable(MonitorTuner
     main.cpp
     AppInfo.h
     ScaleMath.h
@@ -19,23 +19,23 @@ qt_add_executable(BrightPerch
     ddc/DdcMonitor.cpp
 )
 
-target_link_libraries(BrightPerch PRIVATE Qt6::Widgets Qt6::Network dxva2)
+target_link_libraries(MonitorTuner PRIVATE Qt6::Widgets Qt6::Network dxva2)
 
 if (MSVC)
     # Исходники в UTF-8 (кириллица в строковых литералах).
-    target_compile_options(BrightPerch PRIVATE /utf-8)
+    target_compile_options(MonitorTuner PRIVATE /utf-8)
 endif()
 
-set_target_properties(BrightPerch PROPERTIES
+set_target_properties(MonitorTuner PROPERTIES
     WIN32_EXECUTABLE TRUE
 )
 
 if (WIN32)
     # Копируем DLL Qt и плагин platforms рядом с exe, чтобы приложение
     # запускалось напрямую, без Qt в PATH.
-    add_custom_command(TARGET BrightPerch POST_BUILD
-        COMMAND Qt6::windeployqt --no-translations --no-compiler-runtime "$<TARGET_FILE:BrightPerch>"
-        COMMENT "Развёртывание Qt рядом с BrightPerch.exe (windeployqt)"
+    add_custom_command(TARGET MonitorTuner POST_BUILD
+        COMMAND Qt6::windeployqt --no-translations --no-compiler-runtime "$<TARGET_FILE:MonitorTuner>"
+        COMMENT "Развёртывание Qt рядом с MonitorTuner.exe (windeployqt)"
     )
 endif()
 
