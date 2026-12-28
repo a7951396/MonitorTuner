@@ -5,10 +5,9 @@
 namespace {
 
 constexpr quint8 kVcpBrightness = 0x10;
-constexpr quint8 kVcpContrast = 0x12;
-// Пауза между циклами записи. Одна DDC/CI-команда синхронная и занимает
-// десятки миллисекунд, поэтому реальный период цикла — время записи + 5 мс.
-constexpr unsigned long kIdleGapMs = 5;
+// Сон разбит на мелкие шаги, чтобы stopHold() завершался быстро
+// независимо от выбранного периода удержания.
+constexpr unsigned long kSleepStepMs = 25;
 
 } // namespace
 
@@ -22,19 +21,22 @@ HoldWorker::~HoldWorker()
     stopHold();
 }
 
-void HoldWorker::startHold(int brightness, int contrast)
+void HoldWorker::startHold(int brightness)
 {
     m_brightness.store(brightness);
-    m_contrast.store(contrast);
     m_running.store(true);
     if (!isRunning())
         start();
 }
 
-void HoldWorker::updateTargets(int brightness, int contrast)
+void HoldWorker::updateTarget(int brightness)
 {
     m_brightness.store(brightness);
-    m_contrast.store(contrast);
+}
+
+void HoldWorker::setIntervalMs(int intervalMs)
+{
+    m_intervalMs.store(intervalMs > 0 ? intervalMs : 500);
 }
 
 void HoldWorker::stopHold()
@@ -58,9 +60,9 @@ void HoldWorker::run()
         const int brightness = m_brightness.load();
         if (brightness >= 0)
             monitor.setVcp(kVcpBrightness, static_cast<quint32>(brightness));
-        const int contrast = m_contrast.load();
-        if (contrast >= 0)
-            monitor.setVcp(kVcpContrast, static_cast<quint32>(contrast));
-        msleep(kIdleGapMs);
+
+        const int intervalMs = m_intervalMs.load();
+        for (int slept = 0; slept < intervalMs && m_running.load(); slept += static_cast<int>(kSleepStepMs))
+            msleep(kSleepStepMs);
     }
 }

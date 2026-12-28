@@ -31,9 +31,10 @@ DdcMonitor::~DdcMonitor()
 
 void DdcMonitor::close()
 {
-    if (m_handle) {
+    if (m_open) {
         DestroyPhysicalMonitor(static_cast<HANDLE>(m_handle));
         m_handle = nullptr;
+        m_open = false;
     }
     m_description.clear();
 }
@@ -66,21 +67,27 @@ bool DdcMonitor::open(QString *errorMessage)
             continue;
         }
 
+        bool selected = false;
         for (DWORD i = 0; i < count; ++i) {
             HANDLE handle = physical[i].hPhysicalMonitor;
             DWORD current = 0;
             DWORD maximum = 0;
             const bool responds = GetVCPFeatureAndVCPFeatureReply(handle, 0x10, nullptr, &current, &maximum)
                                   && maximum > 0;
-            if (responds && !m_handle) {
+            if (responds && !selected) {
                 // Оставляем хэндл первого ответившего монитора, остальные закрываем.
+                // ВАЖНО: dxva2 может вернуть хэндл 0 (это валидный псевдо-хэндл первого
+                // физического монитора), поэтому признак открытия — отдельный флаг m_open,
+                // а не ненулевое значение m_handle.
                 m_handle = handle;
+                m_open = true;
+                selected = true;
                 m_description = QString::fromWCharArray(physical[i].szPhysicalMonitorDescription);
                 continue;
             }
             DestroyPhysicalMonitor(handle);
         }
-        if (m_handle)
+        if (selected)
             return true;
     }
 
@@ -94,7 +101,7 @@ bool DdcMonitor::open(QString *errorMessage)
 
 bool DdcMonitor::getVcp(quint8 code, quint32 *current, quint32 *maximum) const
 {
-    if (!m_handle)
+    if (!m_open)
         return false;
     DWORD currentValue = 0;
     DWORD maxValue = 0;
@@ -114,7 +121,7 @@ bool DdcMonitor::getVcp(quint8 code, quint32 *current, quint32 *maximum) const
 
 bool DdcMonitor::setVcp(quint8 code, quint32 value) const
 {
-    if (!m_handle)
+    if (!m_open)
         return false;
     return SetVCPFeature(static_cast<HANDLE>(m_handle), static_cast<BYTE>(code), value) != FALSE;
 }

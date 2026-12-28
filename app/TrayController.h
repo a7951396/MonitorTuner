@@ -7,6 +7,7 @@
 #include "ddc/DdcMonitor.h"
 
 class QAction;
+class QActionGroup;
 class QLabel;
 class QMenu;
 class QSlider;
@@ -54,5 +55,7 @@ private:
     QMenu *m_menu = nullptr;
     QAction *m_statusAction = nullptr;
     QAction *m_holdAction = nullptr;
+    QMenu *m_holdIntervalMenu = nullptr;
+    QActionGroup *m_holdIntervalGroup = nullptr;
     QAction *m_autoApplyAction = nullptr;
 };

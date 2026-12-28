@@ -1,6 +1,7 @@
 #include "TrayController.h"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QCoreApplication>
 #include <QCursor>
 #include <QIcon>
@@ -96,14 +97,29 @@ void TrayController::buildTray()
     m_menu->addAction(createSliderRow(m_contrast));
     m_menu->addSeparator();
 
-    // Постоянная перезапись значений: обход сброса прошивкой в пресетах (например, Кино),
+    // Периодическая перезапись яркости: обход сброса прошивкой в пресетах (например, Кино),
     // где DDC/CI-чтение возвращает записанное значение, а реальная картинка откатывается.
-    m_holdAction = m_menu->addAction(QStringLiteral("Удерживать значения (обходить сброс пресета)"));
+    // Контраст не удерживается: он сохраняется без перезаписи.
+    m_holdAction = m_menu->addAction(QStringLiteral("Удерживать яркость (обходить сброс пресета)"));
     m_holdAction->setCheckable(true);
     connect(m_holdAction, &QAction::toggled, this, [this](bool checked) {
         QSettings().setValue(QStringLiteral("hold"), checked);
         applyHoldSetting(checked);
     });
+
+    m_holdIntervalMenu = m_menu->addMenu(QStringLiteral("Период удержания"));
+    m_holdIntervalGroup = new QActionGroup(this);
+    m_holdIntervalGroup->setExclusive(true);
+    for (int ms : {250, 500, 1000, 2000}) {
+        QAction *action = m_holdIntervalMenu->addAction(QStringLiteral("%1 с").arg(ms / 1000.0, 0, 'g', 2));
+        action->setCheckable(true);
+        action->setData(ms);
+        m_holdIntervalGroup->addAction(action);
+        connect(action, &QAction::triggered, this, [this, ms]() {
+            QSettings().setValue(QStringLiteral("holdIntervalMs"), ms);
+            m_holdWorker->setIntervalMs(ms);
+        });
+    }
 
     m_autoApplyAction = m_menu->addAction(QStringLiteral("Применять сохранённые значения при запуске"));
     m_autoApplyAction->setCheckable(true);
@@ -171,6 +187,7 @@ void TrayController::readInitialState()
         m_statusAction->setVisible(true);
         m_trayIcon->setToolTip(QStringLiteral("MonitorBrightness — монитор не найден"));
         m_holdAction->setEnabled(false);
+        m_holdIntervalMenu->setEnabled(false);
         return;
     }
 
@@ -215,7 +232,12 @@ void TrayController::readInitialState()
         feature->label->setText(QStringLiteral("%1: %2").arg(feature->title).arg(current));
     }
 
-    // Восстановление режима удержания, если он был включён в прошлом запуске.
+    // Восстановление режима удержания и периода, если они были сохранены.
+    const int holdIntervalMs = settings.value(QStringLiteral("holdIntervalMs"), 500).toInt();
+    m_holdWorker->setIntervalMs(holdIntervalMs);
+    for (QAction *action : m_holdIntervalGroup->actions())
+        action->setChecked(action->data().toInt() == holdIntervalMs);
+
     const bool holdEnabled = settings.value(QStringLiteral("hold"), false).toBool();
     {
         QSignalBlocker blocker(m_holdAction);
@@ -244,17 +266,11 @@ void TrayController::syncHoldTargets()
 {
     if (!m_monitor.isOpen())
         return;
-    const int brightness = m_brightness.available && m_brightness.slider
-                               ? m_brightness.slider->value()
-                               : -1;
-    const int contrast = m_contrast.available && m_contrast.slider
-                             ? m_contrast.slider->value()
-                             : -1;
-    if (brightness < 0 && contrast < 0) {
+    if (!m_brightness.available || !m_brightness.slider) {
         m_holdWorker->stopHold();
         return;
     }
-    m_holdWorker->startHold(brightness, contrast);
+    m_holdWorker->startHold(m_brightness.slider->value());
 }
 
 void TrayController::onSliderMoved(Feature &feature)

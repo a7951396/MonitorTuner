@@ -16,7 +16,7 @@ public:
     // Перечисляет физические мониторы и открывает первый, ответивший на VCP 0x10 (яркость).
     bool open(QString *errorMessage = nullptr);
     void close();
-    bool isOpen() const { return m_handle != nullptr; }
+    bool isOpen() const { return m_open; }
 
     // Название физического монитора (из PHYSICAL_MONITOR), например "Generic PnP Monitor".
     QString description() const { return m_description; }
@@ -28,5 +28,6 @@ public:
 
 private:
     void *m_handle = nullptr;
+    bool m_open = false;
     QString m_description;
 };
