@@ -5,19 +5,20 @@ project(BrightPerch VERSION 0.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Network)
 
 qt_standard_project_setup()
 
 qt_add_executable(BrightPerch
     main.cpp
+    AppInfo.h
     TrayController.h
     TrayController.cpp
     ddc/DdcMonitor.h
     ddc/DdcMonitor.cpp
 )
 
-target_link_libraries(BrightPerch PRIVATE Qt6::Widgets dxva2)
+target_link_libraries(BrightPerch PRIVATE Qt6::Widgets Qt6::Network dxva2)
 
 if (MSVC)
     # Исходники в UTF-8 (кириллица в строковых литералах).
