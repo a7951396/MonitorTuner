@@ -35,7 +35,8 @@ protected:
 private:
     struct Feature
     {
-        QString settingsKey;    // ключ QSettings с целевым значением
+        QString settingsKey;    // старый ключ QSettings с абсолютным целевым значением
+        QString percentKey;     // ключ QSettings с целевым значением в процентах от максимума
         QString title;          // подпись в панели
         quint8 code = 0;        // VCP-код
         int defaultPercent = 50; // значение сброса в процентах от максимума монитора

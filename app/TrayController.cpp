@@ -51,11 +51,23 @@ namespace {
 
 const QString kProgramName = appName();
 
-int percentOfMax(int percent, quint32 maximum)
+int valueFromPercent(double percent, quint32 maximum)
 {
     if (maximum == 0)
         return 0;
     return qBound(0, qRound(percent * static_cast<double>(maximum) / 100.0), static_cast<int>(maximum));
+}
+
+int percentOfMax(int percent, quint32 maximum)
+{
+    return valueFromPercent(percent, maximum);
+}
+
+double percentFromValue(int value, quint32 maximum)
+{
+    if (maximum == 0)
+        return 0.0;
+    return qBound(0.0, static_cast<double>(value) * 100.0 / static_cast<double>(maximum), 100.0);
 }
 
 // Всплывающая панель управления: отдельное окно-панель вместо QMenu,
@@ -204,6 +216,7 @@ void TrayController::setupFeature(Feature &feature, const QString &settingsKey, 
                                   int defaultPercent)
 {
     feature.settingsKey = settingsKey;
+    feature.percentKey = QStringLiteral("targetPercent/%1").arg(settingsKey.section(QLatin1Char('/'), -1));
     feature.title = title;
     feature.code = code;
     feature.defaultPercent = defaultPercent;
@@ -570,23 +583,41 @@ void TrayController::loadMonitorState()
         }
 
         // Автоприменение при старте/смене монитора: сохранённое целевое значение
-        // записывается, если отличается от текущего. При выключенной опции показываем
-        // текущее состояние.
-        if (autoApply && settings.contains(feature->settingsKey)) {
-            const int saved = settings.value(feature->settingsKey).toInt();
-            const quint32 target = static_cast<quint32>(qBound(0, saved, static_cast<int>(maximum)));
-            if (target != current) {
-                if (m_monitor.setVcp(feature->code, target)) {
-                    quint32 readBack = 0;
-                    quint32 readMax = 0;
-                    if (m_monitor.getVcp(feature->code, &readBack, &readMax) && readMax > 0) {
-                        current = readBack;
-                        maximum = readMax;
+        // (в процентах от максимума) пересчитывается под максимум текущего монитора
+        // и записывается, если отличается от текущего. При выключенной опции
+        // показываем текущее состояние.
+        if (autoApply) {
+            double percent = 0.0;
+            bool hasTarget = false;
+            if (settings.contains(feature->percentKey)) {
+                percent = settings.value(feature->percentKey).toDouble();
+                hasTarget = true;
+            } else if (settings.contains(feature->settingsKey)) {
+                // Миграция старых абсолютных значений: для максимума 100 они
+                // совпадают с процентами, значения больше 100 пересчитываются
+                // относительно текущего максимума монитора.
+                const double legacy = settings.value(feature->settingsKey).toDouble();
+                percent = legacy <= 100.0 ? legacy : legacy * 100.0 / static_cast<double>(maximum);
+                percent = qBound(0.0, percent, 100.0);
+                settings.setValue(feature->percentKey, percent);
+                hasTarget = true;
+            }
+
+            if (hasTarget) {
+                const quint32 target = static_cast<quint32>(valueFromPercent(qBound(0.0, percent, 100.0), maximum));
+                if (target != current) {
+                    if (m_monitor.setVcp(feature->code, target)) {
+                        quint32 readBack = 0;
+                        quint32 readMax = 0;
+                        if (m_monitor.getVcp(feature->code, &readBack, &readMax) && readMax > 0) {
+                            current = readBack;
+                            maximum = readMax;
+                        } else {
+                            current = target;
+                        }
                     } else {
-                        current = target;
+                        showDdcError(QStringLiteral("Не удалось применить сохранённое значение: %1").arg(feature->title));
                     }
-                } else {
-                    showDdcError(QStringLiteral("Не удалось применить сохранённое значение: %1").arg(feature->title));
                 }
             }
         }
@@ -732,15 +763,19 @@ void TrayController::writeFeature(Feature &feature)
     int actual = value;
     quint32 current = 0;
     quint32 maximum = 0;
-    if (m_monitor.getVcp(feature.code, &current, &maximum) && maximum > 0)
+    if (m_monitor.getVcp(feature.code, &current, &maximum) && maximum > 0) {
         actual = static_cast<int>(current);
+        feature.maximum = maximum;
+    }
 
     {
         QSignalBlocker blocker(feature.slider);
         feature.slider->setValue(actual);
     }
     feature.label->setText(QStringLiteral("%1: %2").arg(feature.title).arg(actual));
-    QSettings().setValue(feature.settingsKey, actual);
+    // Целевое значение храним в процентах от максимума, чтобы настройки
+    // корректно переносились между мониторами с разной шкалой VCP.
+    QSettings().setValue(feature.percentKey, percentFromValue(actual, feature.maximum));
     updateRgbPresetIndicators();
     refreshTooltip();
 }
